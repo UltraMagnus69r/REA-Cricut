@@ -1,0 +1,7 @@
+.claude/
+.cursor/
+*.asar
+*.7z
+*.exe
+node_modules/
+.DS_Store
