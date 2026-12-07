@@ -2,27 +2,33 @@
 
 ## Symptom
 
-App menu **Cricut Design Space (Linux)** showed Checking for updates → Starting Design Space… (v10.12.122), hung ~40s, closed with X. No error UI.
+KDE menu **Cricut Design Space (Linux)** stuck on Starting Design Space…, or a later click did nothing / “completely failed to load”.
 
-## Root cause
+## Root causes (stacked)
 
-Under the splash the app was on About `about2/index.html?update=true`. The daily launcher is supposed to CDP-invoke `UpdateComplete` via `advance-past-about.mjs`. That helper was broken by a Python `r'''…'''` raw string embedded in a `.mjs` file (`SyntaxError: Unexpected string`), so advance never ran and the splash never progressed.
+1. **Broken advance helper (afternoon hang):** `advance-past-about.mjs` used a Python `r'''` string → `SyntaxError`, so CDP `UpdateComplete` never ran.
+2. **Silent menu re-launch failure:** `AppRun` held an exclusive flock on FD 9 and spawned Electron without closing it. Electron inherited the lock; the next menu click exited immediately with no UI.
+3. **Invisible windows on Plasma Wayland:** `--ozone-platform=x11` produced CDP “pages” with no pixels on either monitor. **`--ozone-platform=wayland`** is required for a real window.
 
-`Missing Refresh Token` lines are expected with an empty auth store; they are not the splash hang. No refresh token exists in the Linux profile or the Wine Design Space Local Storage on this box.
+`Missing Refresh Token` is expected until interactive Sign In; nothing to restore from Linux/Wine Local Storage.
 
 ## Fix
 
-- Replace the invalid `r'''` with a JS template literal in `advance-past-about.mjs`.
-- Add `node --check` preflight in `cricut-linux-daily/AppRun` so a parse-broken advance fails closed instead of leaving a stuck splash.
-- Canonical copies live in this repo under `scripts/`; the live menu launcher still points at `~/Documents/ChatGPT/REA Projects/work/cricut-linux-daily/AppRun`.
+Live launcher: `~/Documents/ChatGPT/REA Projects/work/cricut-linux-daily/`
 
-## Verify
+- Valid JS `advance-past-about.mjs` + `node --check` preflight
+- Wayland ozone
+- Close lock FD (`9>&-`) and release lock after launch; reclaim lock if a prior instance holds it
+- Success gate: Home document `visibilityState=visible` with Sign In text (not CDP-only)
+
+Repo copies: `scripts/cricut-linux-daily-AppRun.sh`, `scripts/advance-past-about.mjs`
+
+## Verify (visible UI)
 
 ```bash
 cricut-design-space-linux
-# expect: "Home/Tabs + Sign In should be up"
-# UI: leave splash; Home/welcome with Sign In (or already-signed home after login)
-rg -n "SyntaxError|home_tabs_open|invoke" ~/.local/share/CricutDesignSpaceLinux/cricut-linux.log
+# expect notify + window with Product Setup / Sign In
+rg -n "final_home_visible_ok|SyntaxError|ozone=wayland" ~/.local/share/CricutDesignSpaceLinux/cricut-linux.log
 ```
 
-George must sign in once in the Linux app; no token can be restored from local storage.
+George must **Sign In** once. If the window is behind Cursor, click the Cricut taskbar icon.

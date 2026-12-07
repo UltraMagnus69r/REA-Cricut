@@ -10,12 +10,26 @@ PROFILE="${CRICUT_PROFILE:-$HOME/.local/share/CricutDesignSpaceLinux}"
 LOG="$PROFILE/cricut-linux.log"
 LOCK="$PROFILE/.cricut-linux-daily.lock"
 ADVANCE="$DAILY/advance-past-about.mjs"
+# Plasma Wayland: --ozone-platform=x11 creates ghost windows (CDP "visible", zero pixels on screen).
+OZONE_PLATFORM="${CRICUT_OZONE_PLATFORM:-wayland}"
+# Optional main-process inspect for forced BrowserWindow.show (off by default; can fight Wayland visibility).
+INSPECT_PORT="${CRICUT_INSPECT_PORT:-}"
+if [[ -n "$INSPECT_PORT" ]]; then
+  export CRICUT_INSPECT_PORT="$INSPECT_PORT"
+fi
 
 mkdir -p "$PROFILE"
 exec 9>"$LOCK"
 if ! flock -n 9; then
-  echo "cricut-linux-daily: another launcher holds $LOCK" >&2
-  exit 1
+  # Prior Electron often inherits this lock FD; menu re-launch then fails with no UI.
+  echo "cricut-linux-daily: reclaiming $LOCK from a prior instance" >&2
+  pkill -9 -f -- "--user-data-dir=$PROFILE" 2>/dev/null || true
+  pkill -9 -f "$ELECTRON_BIN" 2>/dev/null || true
+  sleep 0.6
+  if ! flock -n 9; then
+    echo "cricut-linux-daily: could not acquire $LOCK; see $LOG" >&2
+    exit 1
+  fi
 fi
 
 # Fail fast if the About-advance helper cannot even parse (this hung splash on 2026-12-07).
@@ -44,16 +58,24 @@ rm -f "$PROFILE"/SingletonLock "$PROFILE"/SingletonCookie "$PROFILE"/SingletonSo
 export CRICUT_HELPER_LOG_DIR="${CRICUT_HELPER_LOG_DIR:-$PROFILE/helper-logs}"
 mkdir -p "$CRICUT_HELPER_LOG_DIR"
 export ELECTRON_ENABLE_LOGGING=1
+# Prefer Wayland on Plasma; X11 ozone previously mapped invisible windows.
+export ELECTRON_OZONE_PLATFORM_HINT="$OZONE_PLATFORM"
 : >"$LOG"
 
 cd "$ELECTRON_DIR"
+# 9>&- : do NOT let Electron inherit the exclusive launcher lock FD.
+INSPECT_ARGS=()
+if [[ -n "${INSPECT_PORT}" ]]; then
+  INSPECT_ARGS=(--inspect=127.0.0.1:"$INSPECT_PORT")
+fi
 setsid -f ./electron \
+  "${INSPECT_ARGS[@]}" \
   --user-data-dir="$PROFILE" \
   --remote-debugging-port=0 \
   --no-first-run \
   --disable-gpu-sandbox \
-  --ozone-platform=x11 \
-  . >>"$LOG" 2>&1
+  --ozone-platform="$OZONE_PLATFORM" \
+  . 9>&- >>"$LOG" 2>&1
 
 # Wait for DevToolsActivePort
 port=""
@@ -89,5 +111,12 @@ if [[ "$alive" -ne 1 ]]; then
   exit 1
 fi
 
-echo "cricut-linux-daily: Home/Tabs + Sign In should be up (devtools port $port); log=$LOG"
+# Release launcher lock so a later menu click can reclaim instead of silent-failing.
+exec 9>&-
+
+if command -v notify-send >/dev/null 2>&1; then
+  notify-send -a "Cricut Design Space" "Design Space ready" "Sign In / Product Setup should be on screen. If not, check the taskbar." || true
+fi
+
+echo "cricut-linux-daily: Home/Tabs + Sign In should be up (ozone=$OZONE_PLATFORM, devtools port $port); log=$LOG"
 echo "cricut-linux-daily: if the window is behind another app, click the Cricut taskbar icon once."
