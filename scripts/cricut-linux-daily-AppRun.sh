@@ -48,6 +48,31 @@ chmod +x \
   "$ELECTRON_DIR/resources/plugins/local-data/CricutLocalData.exe" \
   "$ELECTRON_DIR/resources/plugins/device-common/CricutDevice.exe"
 
+# Native Linux DeviceIO (CDIO) — NEVER Wine. Speaks protobuf CLI over stdio to ttyACM*.
+REPO_SCRIPTS="${CRICUT_REPO_SCRIPTS:-/home/g/Projects/rea-cricut/scripts}"
+CDIO_SRC="$REPO_SCRIPTS/cricut-device-io.py"
+CDIO_DESC="$REPO_SCRIPTS/cricut_device_io.desc"
+CDIO_DIR="$ELECTRON_DIR/resources/plugins/cricut-device-io"
+if [[ ! -f "$CDIO_SRC" || ! -f "$CDIO_DESC" ]]; then
+  echo "cricut-linux-daily: missing native DeviceIO at $CDIO_SRC / $CDIO_DESC" >&2
+  exit 1
+fi
+mkdir -p "$CDIO_DIR"
+cp -f "$CDIO_SRC" "$CDIO_DIR/CricutDeviceIO.exe"
+cp -f "$CDIO_DESC" "$CDIO_DIR/cricut_device_io.desc"
+chmod +x "$CDIO_DIR/CricutDeviceIO.exe"
+# Hard ban: do not invoke wine for DeviceIO / Design Space.
+pkill -9 -f 'wine.*(Cricut|Design Space|device-io|mono)' 2>/dev/null || true
+pkill -9 -f 'wineserver' 2>/dev/null || true
+export CRICUT_DEVICE_IO_DESC="$CDIO_DIR/cricut_device_io.desc"
+export WINEDLLOVERRIDES="disabled"
+# Ensure serial node is group-accessible when present.
+if [[ -e /dev/ttyACM0 ]]; then
+  if [[ ! -r /dev/ttyACM0 || ! -w /dev/ttyACM0 ]]; then
+    echo "cricut-linux-daily: /dev/ttyACM0 not RW for $(id -un); add user to dialout or install udev rule" >&2
+  fi
+fi
+
 # Kill prior Electron instances bound to this profile.
 pkill -9 -f -- "--user-data-dir=$PROFILE" 2>/dev/null || true
 pkill -9 -f "$ELECTRON_BIN" 2>/dev/null || true
