@@ -71,7 +71,10 @@ cp -f "$CDIO_SRC" "$CDIO_DIR/CricutDeviceIO.exe"
 cp -f "$CDIO_DESC" "$CDIO_DIR/cricut_device_io.desc"
 cp -f "$COMMON_SRC" "$COMMON_DIR/CricutDevice.exe"
 cp -f "$COMMON_DESC" "$COMMON_DIR/cricut_device_common.desc"
-cp -f "$CRYPTO_HOOK" "$ELECTRON_DIR/cricut-crypto-hook.js"
+# Hook must live on a space-free path: NODE_OPTIONS --require cannot quote paths.
+HOOK_RUNTIME="${CRICUT_CRYPTO_HOOK_RUNTIME:-$HOME/.local/share/CricutDesignSpaceLinux/cricut-crypto-hook.js}"
+mkdir -p "$(dirname "$HOOK_RUNTIME")"
+cp -f "$CRYPTO_HOOK" "$HOOK_RUNTIME"
 chmod +x "$CDIO_DIR/CricutDeviceIO.exe" "$COMMON_DIR/CricutDevice.exe"
 # Hard ban: do not invoke wine for DeviceIO / DeviceCommon / Design Space.
 pkill -9 -f 'wine.*(Cricut|Design Space|device-io|device-common|CricutDevice|mono)' 2>/dev/null || true
@@ -81,7 +84,8 @@ export CRICUT_DEVICE_COMMON_DESC="$COMMON_DIR/cricut_device_common.desc"
 export CRICUT_BRIDGE_AES_KEY_FILE="${CRICUT_BRIDGE_AES_KEY_FILE:-$PROFILE/helper-logs/bridge-aes.key}"
 export CRICUT_CRYPTO_HOOK_LOG="${CRICUT_CRYPTO_HOOK_LOG:-$PROFILE/helper-logs/crypto-hook.log}"
 # Publish AES key for DeviceCommon by hooking createCipheriv in the Electron main process.
-export NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }--require $ELECTRON_DIR/cricut-crypto-hook.js"
+# HOOK_RUNTIME is under $HOME (no spaces) so NODE_OPTIONS --require is safe.
+export NODE_OPTIONS="--require ${HOOK_RUNTIME}"
 export WINEDLLOVERRIDES="disabled"
 # Ensure serial node is group-accessible when present.
 if [[ -e /dev/ttyACM0 ]]; then
