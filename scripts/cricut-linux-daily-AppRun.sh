@@ -19,6 +19,8 @@ if [[ -n "$INSPECT_PORT" ]]; then
 fi
 
 mkdir -p "$PROFILE"
+export CRICUT_HELPER_LOG_DIR="${CRICUT_HELPER_LOG_DIR:-$PROFILE/helper-logs}"
+mkdir -p "$CRICUT_HELPER_LOG_DIR"
 exec 9>"$LOCK"
 if ! flock -n 9; then
   # Prior Electron often inherits this lock FD; menu re-launch then fails with no UI.
@@ -40,31 +42,46 @@ if ! node --check "$ADVANCE" >/dev/null 2>&1; then
 fi
 
 # Refresh helper stubs (Python probes standing in for Win32 helper EXEs).
+# DeviceCommon is NOT a stub — native CNV2 bridge below.
 cp -f "$HELPER_SRC" "$ELECTRON_DIR/resources/plugins/system-fonts/CricutSystemFont.exe"
 cp -f "$HELPER_SRC" "$ELECTRON_DIR/resources/plugins/local-data/CricutLocalData.exe"
-cp -f "$HELPER_SRC" "$ELECTRON_DIR/resources/plugins/device-common/CricutDevice.exe"
 chmod +x \
   "$ELECTRON_DIR/resources/plugins/system-fonts/CricutSystemFont.exe" \
-  "$ELECTRON_DIR/resources/plugins/local-data/CricutLocalData.exe" \
-  "$ELECTRON_DIR/resources/plugins/device-common/CricutDevice.exe"
+  "$ELECTRON_DIR/resources/plugins/local-data/CricutLocalData.exe"
 
-# Native Linux DeviceIO (CDIO) — NEVER Wine. Speaks protobuf CLI over stdio to ttyACM*.
+# Native Linux DeviceIO (CDIO) + DeviceCommon (CNV2) — NEVER Wine.
 REPO_SCRIPTS="${CRICUT_REPO_SCRIPTS:-/home/g/Projects/rea-cricut/scripts}"
 CDIO_SRC="$REPO_SCRIPTS/cricut-device-io.py"
 CDIO_DESC="$REPO_SCRIPTS/cricut_device_io.desc"
 CDIO_DIR="$ELECTRON_DIR/resources/plugins/cricut-device-io"
+COMMON_SRC="$REPO_SCRIPTS/cricut-device-common.py"
+COMMON_DESC="$REPO_SCRIPTS/cricut_device_common.desc"
+COMMON_DIR="$ELECTRON_DIR/resources/plugins/device-common"
+CRYPTO_HOOK="$REPO_SCRIPTS/cricut-crypto-hook.js"
 if [[ ! -f "$CDIO_SRC" || ! -f "$CDIO_DESC" ]]; then
   echo "cricut-linux-daily: missing native DeviceIO at $CDIO_SRC / $CDIO_DESC" >&2
   exit 1
 fi
-mkdir -p "$CDIO_DIR"
+if [[ ! -f "$COMMON_SRC" || ! -f "$COMMON_DESC" || ! -f "$CRYPTO_HOOK" ]]; then
+  echo "cricut-linux-daily: missing native DeviceCommon at $COMMON_SRC / $COMMON_DESC / $CRYPTO_HOOK" >&2
+  exit 1
+fi
+mkdir -p "$CDIO_DIR" "$COMMON_DIR"
 cp -f "$CDIO_SRC" "$CDIO_DIR/CricutDeviceIO.exe"
 cp -f "$CDIO_DESC" "$CDIO_DIR/cricut_device_io.desc"
-chmod +x "$CDIO_DIR/CricutDeviceIO.exe"
-# Hard ban: do not invoke wine for DeviceIO / Design Space.
-pkill -9 -f 'wine.*(Cricut|Design Space|device-io|mono)' 2>/dev/null || true
+cp -f "$COMMON_SRC" "$COMMON_DIR/CricutDevice.exe"
+cp -f "$COMMON_DESC" "$COMMON_DIR/cricut_device_common.desc"
+cp -f "$CRYPTO_HOOK" "$ELECTRON_DIR/cricut-crypto-hook.js"
+chmod +x "$CDIO_DIR/CricutDeviceIO.exe" "$COMMON_DIR/CricutDevice.exe"
+# Hard ban: do not invoke wine for DeviceIO / DeviceCommon / Design Space.
+pkill -9 -f 'wine.*(Cricut|Design Space|device-io|device-common|CricutDevice|mono)' 2>/dev/null || true
 pkill -9 -f 'wineserver' 2>/dev/null || true
 export CRICUT_DEVICE_IO_DESC="$CDIO_DIR/cricut_device_io.desc"
+export CRICUT_DEVICE_COMMON_DESC="$COMMON_DIR/cricut_device_common.desc"
+export CRICUT_BRIDGE_AES_KEY_FILE="${CRICUT_BRIDGE_AES_KEY_FILE:-$PROFILE/helper-logs/bridge-aes.key}"
+export CRICUT_CRYPTO_HOOK_LOG="${CRICUT_CRYPTO_HOOK_LOG:-$PROFILE/helper-logs/crypto-hook.log}"
+# Publish AES key for DeviceCommon by hooking createCipheriv in the Electron main process.
+export NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }--require $ELECTRON_DIR/cricut-crypto-hook.js"
 export WINEDLLOVERRIDES="disabled"
 # Ensure serial node is group-accessible when present.
 if [[ -e /dev/ttyACM0 ]]; then
@@ -80,7 +97,6 @@ sleep 0.4
 
 rm -f "$PROFILE"/SingletonLock "$PROFILE"/SingletonCookie "$PROFILE"/SingletonSocket "$PROFILE"/DevToolsActivePort
 
-export CRICUT_HELPER_LOG_DIR="${CRICUT_HELPER_LOG_DIR:-$PROFILE/helper-logs}"
 mkdir -p "$CRICUT_HELPER_LOG_DIR"
 export ELECTRON_ENABLE_LOGGING=1
 # Prefer Wayland on Plasma; X11 ozone previously mapped invisible windows.

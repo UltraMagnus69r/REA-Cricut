@@ -33,13 +33,14 @@ rg -n "final_home_visible_ok|SyntaxError|ozone=wayland" ~/.local/share/CricutDes
 
 George must **Sign In** once. If the window is behind Cursor, click the Cricut taskbar icon.
 
-## Follow-on: native DeviceIO (no Wine)
+## Follow-on: native DeviceIO + DeviceCommon (no Wine)
 
 USB Connection Failed on Explore 3 is separate from splash.
 
-- Native CDIO bridge: `scripts/cricut-device-io.py` + `scripts/cricut_device_io.desc`
-- AppRun installs it to `resources/plugins/cricut-device-io/CricutDeviceIO.exe`
-- CDIO enumerates `/dev/ttyACM0` (20d3:0026); PluginCdioStart works
-- Retry still fails until native **DeviceCommon / CNV2** (`CricutDevice.exe`) replaces the helper stub
+- Native CDIO: `scripts/cricut-device-io.py` + `cricut_device_io.desc` → `CricutDeviceIO.exe`
+- Native CNV2 DeviceCommon: `scripts/cricut-device-common.py` + `cricut_device_common.desc` → `device-common/CricutDevice.exe`
+- AES key capture: `scripts/cricut-crypto-hook.js` (Electron `NODE_OPTIONS=--require`) writes `bridge-aes.key`
+- Framing: request = u32le + AES-256-ECB(PBCommonBridge); response = u32le + plaintext PBCommonBridge
+- Enumerates Cricut `20d3:*` on `/dev/ttyACM*` as Explore 3 (`HELIUM2_MT`)
 
 See coordinator store: `internal/ump-12-native-usb-deviceio.md`
