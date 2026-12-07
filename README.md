@@ -12,4 +12,6 @@ Native Linux (no Wine) investigation and packaging notes for **Cricut Design Spa
 
 **Proven:** disposable Linux Electron opens About; forced `UpdateComplete` opens Home + Tabs; font helper stub launches.
 
-**Next:** deterministic About gate (no CDP), then installer bundle with logo; canvas and Explore 3 stubs after that.
+**Daily launcher:** `scripts/cricut-linux-daily-AppRun.sh` + `scripts/advance-past-about.mjs` (live install under `~/Documents/ChatGPT/REA Projects/work/cricut-linux-daily/`). See [Linux splash advance fix](docs/linux-splash-advance-fix.md) for the 2026-12-07 splash hang (broken advance helper).
+
+**Next:** deterministic About gate (no CDP), then installer bundle with logo; canvas and Explore 3 stubs after that. Sign-in persistence still requires a first interactive login.
